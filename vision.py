@@ -7,7 +7,7 @@ TILE = 32
 FOV = math.radians(90)
 VIEW_DIST = 650
 NEAR = 45
-RAYS = 180
+RAYS = 160
 DARK = (180, 180, 190)
 
 
@@ -63,13 +63,16 @@ def can_see(grid, x, y, facing, tx, ty, radius=13, smokes=()):
 
 
 class Vision:
-    SHRINK = 4
+    SHRINK = 2
 
     def __init__(self, size):
         self.size = size
-        self.small = pygame.Surface((size[0] // self.SHRINK, size[1] // self.SHRINK))
+        self.mask = None
+        self.small = pygame.Surface((size[0] // self.SHRINK, size[1] // self.SHRINK)).convert()
 
-    def draw(self, screen, grid, x, y, facing, cam_x, cam_y, smokes=()):
+    def draw(self, screen, grid, x, y, facing, cam_x, cam_y, smokes=(), strength=1.0):
+        if strength <= 0:
+            return
         k = self.SHRINK
 
         def at(px, py):
@@ -82,8 +85,10 @@ class Vision:
             d = smoke_cast(x, y, a, d, smokes)
             points.append(at(x + math.cos(a) * d, y + math.sin(a) * d))
 
-        self.small.fill(DARK)
+        self.small.fill([int(255 - (255 - c) * strength) for c in DARK])
         pygame.draw.polygon(self.small, (255, 255, 255), points)
         pygame.draw.circle(self.small, (255, 255, 255), at(x, y), NEAR / k)
-        mask = pygame.transform.smoothscale(self.small, self.size)
-        screen.blit(mask, (0, 0), special_flags=pygame.BLEND_MULT)
+        if self.mask is None:
+            self.mask = pygame.Surface(self.size).convert()
+        pygame.transform.smoothscale(self.small, self.size, self.mask)
+        screen.blit(self.mask, (0, 0), special_flags=pygame.BLEND_MULT)

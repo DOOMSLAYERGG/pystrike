@@ -27,6 +27,7 @@ class Round:
     def __init__(self, sites):
         self.sites = sites
         self.bomb = None
+        self.carrier = self.dropped = None
         self.freeze, self.timer = FREEZE_TIME, ROUND_TIME
         self.result = self.winner = ""
         self.over_for = 0.0
@@ -42,7 +43,7 @@ class Round:
         """Что этот боец может делать клавишей E: "plant", "defuse" или ""."""
         if self.result or self.freeze or not who.alive:
             return ""
-        if who.team == "T" and not self.bomb and self.site_at(who.x, who.y):
+        if who is self.carrier and not self.bomb and self.site_at(who.x, who.y):
             return "plant"
         if who.team == "CT" and self.bomb and math.dist((who.x, who.y), self.bomb) < DEFUSE_DIST:
             return "defuse"
@@ -68,6 +69,13 @@ class Round:
             self.freeze = max(0.0, self.freeze - dt)
             return []
         events = []
+        if self.carrier and not self.carrier.alive and not self.bomb:
+            self.dropped, self.carrier = (self.carrier.x, self.carrier.y), None
+        if self.dropped:
+            for u in units:
+                if u.alive and u.team == "T" and math.dist((u.x, u.y), self.dropped) < 24:
+                    self.carrier, self.dropped = u, None
+                    break
         progress = {}
         for who in working:
             action = self.action(who)
@@ -77,6 +85,7 @@ class Round:
             if progress[who] >= self.need(action, who in kits):
                 if action == "plant":
                     self.bomb, self.timer = (who.x, who.y), BOMB_TIME
+                    self.carrier = None
                     events.append("planted")
                     progress = {}
                 else:

@@ -7,8 +7,7 @@ import pygame
 
 class Effects:
     def __init__(self, size):
-        self.glow = pygame.Surface(size)
-        self.font = pygame.font.SysFont("arial", 18, bold=True)
+        self.font = pygame.font.SysFont("arial", 13, bold=True)
         self.tracers, self.sparks, self.flashes, self.numbers, self.holes = [], [], [], [], []
         self.shake = 0.0
 
@@ -65,7 +64,6 @@ class Effects:
         for hole in self.holes:
             pygame.draw.circle(screen, (45, 38, 30), at(*hole), 2)
 
-        self.glow.fill((0, 0, 0))
         for start, end, length, head, color in self.tracers:
             if not length:
                 continue
@@ -75,23 +73,22 @@ class Effects:
                 continue
             a = at(start[0] + ux * back, start[1] + uy * back)
             b = at(start[0] + ux * front, start[1] + uy * front)
-            dim = tuple(c // 3 for c in color)
-            pygame.draw.line(self.glow, dim, a, b, 7)
-            pygame.draw.line(self.glow, color, a, b, 3)
+            dim = tuple(c * 2 // 3 for c in color)
+            pygame.draw.line(screen, dim, a, b, 5)
+            pygame.draw.line(screen, color, a, b, 3)
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            pygame.draw.line(self.glow, (255, 255, 230), mid, b, 1)
+            pygame.draw.line(screen, (255, 255, 230), mid, b, 1)
         for x, y, angle, life in self.flashes:
             c = at(x, y)
-            pygame.draw.circle(self.glow, (80, 50, 10), c, 28)
+            pygame.draw.circle(screen, (255, 170, 50), c, 9)
             points = []
             for i in range(10):
                 r = random.uniform(11, 20) if i % 2 == 0 else 4
                 a = angle + i * math.pi / 5
                 points.append((c[0] + math.cos(a) * r, c[1] + math.sin(a) * r))
-            pygame.draw.polygon(self.glow, (255, 220, 110), points)
+            pygame.draw.polygon(screen, (255, 220, 110), points)
         for x, y, vx, vy, life, color in self.sparks:
-            pygame.draw.line(self.glow, color, at(x, y), at(x - vx * .03, y - vy * .03), 2)
-        screen.blit(self.glow, (0, 0), special_flags=pygame.BLEND_ADD)
+            pygame.draw.line(screen, color, at(x, y), at(x - vx * .03, y - vy * .03), 2)
 
         for x, y, damage, life in self.numbers:
             screen.blit(self.font.render(str(damage), True, (255, 240, 120)), at(x - 10, y))

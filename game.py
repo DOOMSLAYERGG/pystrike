@@ -5,6 +5,7 @@
 """
 import math
 import random
+import sys
 
 from bots import Bot, Squad
 from combat import Gunner
@@ -44,6 +45,22 @@ AREAS = [
     ("Короткая B", 34, 24, 3, 6),
     ("CT-мид A", 14, 14, 3, 6),
     ("CT-мид B", 14, 23, 3, 7),
+    ("Окна", 48, 12, 4, 3),
+    ("Комната", 40, 12, 5, 4),
+    ("Джунгли", 30, 13, 7, 3),
+    ("Киоск", 31, 16, 4, 3),
+    ("Кухня", 39, 26, 5, 6),
+    ("Кухня", 37, 27, 2, 3),
+    ("Кухня", 44, 27, 1, 3),
+    ("Лавка", 19, 25, 4, 5),
+    ("Лавка", 17, 26, 2, 3),
+    ("Лавка", 23, 26, 1, 3),
+    ("Балкон", 24, 1, 14, 3),
+    ("Балкон", 26, 4, 2, 2),
+    ("Балкон", 35, 4, 3, 1),
+    ("Сток", 26, 41, 16, 2),
+    ("Сток", 26, 37, 2, 4),
+    ("Сток", 40, 38, 2, 3),
 ]
 
 BOXES = [
@@ -51,6 +68,13 @@ BOXES = [
     (14, 33, 2, 2), (18, 37, 3, 1), (19, 31, 1, 2),
     (31, 20, 1, 2), (36, 22, 2, 1), (34, 33, 2, 2),
     (42, 5, 1, 2), (26, 15, 1, 2), (25, 28, 1, 2), (46, 36, 2, 1), (53, 11, 1, 2), (8, 17, 1, 2),
+    (11, 3, 2, 1), (22, 3, 2, 2), (18, 8, 1, 1), (23, 12, 1, 2), (11, 9, 1, 1),
+    (10, 39, 2, 2), (21, 30, 2, 1), (12, 36, 1, 1), (22, 38, 1, 2), (17, 34, 1, 1),
+    (23, 19, 1, 1), (40, 23, 2, 1), (27, 23, 2, 1), (38, 19, 1, 2),
+    (52, 17, 2, 1), (50, 26, 1, 2), (57, 22, 1, 2), (3, 16, 2, 1), (10, 25, 1, 1),
+    (49, 5, 2, 1), (36, 8, 1, 1), (41, 14, 2, 1), (40, 30, 1, 1), (43, 26, 1, 2),
+    (30, 2, 1, 1), (31, 38, 2, 1), (37, 30, 1, 2), (20, 27, 1, 1), (33, 13, 1, 1),
+    (53, 32, 1, 1), (41, 37, 1, 1),
 ]
 
 SITES = {"A": (14, 5, 7, 6), "B": (13, 32, 7, 7)}
@@ -111,7 +135,7 @@ def area_name(x, y):
 
 class Player:
     RADIUS = 11
-    RUN, WALK = 230, 115
+    RUN, WALK = 150, 75
 
     def __init__(self, team):
         self.spawn(team)
@@ -121,6 +145,7 @@ class Player:
         col, row = SPAWN[team]
         self.x, self.y = col * TILE, row * TILE
         self.angle = 0.0
+        self.last_source = self.last_weapon = None
         self.hp, self.armor, self.blind, self.pain = 100, False, 0.0, 0.0
 
     @property
@@ -143,37 +168,50 @@ class Player:
 
 
 def main():
-    global WIDTH
+    global WIDTH, HEIGHT
     import pygame
 
     from buymenu import BuyMenu
     from effects import Effects
+    from mainmenu import MainMenu
+    from map_art import PygamePaint, draw_map, sight_grid
     from grenade_art import GrenadeArt
     from grenades import FAR, SHORT, GrenadeWorld, preview
     from vision import Vision, can_see
-    from weapon_art import draw_in_hand, sprite
+    from soldier_art import LOOKS, draw_soldier
+    from weapon_art import sprite
 
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
     pygame.init()
-    desktop_w, desktop_h = pygame.display.get_desktop_sizes()[0]
-    WIDTH = min(COLS * TILE, max(1000, round(HEIGHT * desktop_w / desktop_h)))
-    screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED)
+    WIDTH, HEIGHT = pygame.display.get_desktop_sizes()[0]
+    screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
     pygame.display.set_caption("Тактический шутер - этап 1")
+    ZOOM = max(1.0, round(HEIGHT / 540 * 2) / 2)
+    VW, VH = round(WIDTH / ZOOM), round(HEIGHT / ZOOM)
+    scene = pygame.Surface((VW, VH)).convert()
     clock = pygame.time.Clock()
     font = pygame.font.SysFont("arial", 20)
     big = pygame.font.SysFont("arial", 72, bold=True)
 
     grid = build_grid()
+    open_view = sight_grid(grid)
+    feed = []
     player = Player("T")
     inv = Inventory(player.team)
     menu = BuyMenu()
     gunner = Gunner()
-    fx = Effects((WIDTH, HEIGHT))
-    vision = Vision((WIDTH, HEIGHT))
+    fx = Effects((VW, VH))
+    vision = Vision((VW, VH))
     nades = GrenadeWorld()
-    art = GrenadeArt((WIDTH, HEIGHT))
-    white = pygame.Surface((WIDTH, HEIGHT))
+    art = GrenadeArt((VW, VH))
+    white = pygame.Surface((VW, VH))
     white.fill((255, 255, 255))
     aiming = 0
+    tags = {}
+    feed_labels = {}
+    tag_font = pygame.font.SysFont("arial", 13, bold=True)
     icons = {}
     bots = []
     squad = None
@@ -181,21 +219,11 @@ def main():
     round_number = 0
     watched = None
 
-    world = pygame.Surface((COLS * TILE, ROWS * TILE))
-    world.fill((22, 22, 26))
-    for row in range(ROWS):
-        for col in range(COLS):
-            if not grid[row][col]:
-                color = (150, 132, 104) if (row + col) % 2 else (144, 126, 99)
-                world.fill(color, (col * TILE, row * TILE, TILE, TILE))
-    for box in BOXES:
-        rect = pygame.Rect(*(v * TILE for v in box))
-        pygame.draw.rect(world, (120, 82, 45), rect)
-        pygame.draw.rect(world, (70, 46, 24), rect, 3)
+    world = pygame.Surface((COLS * TILE, ROWS * TILE)).convert()
+    draw_map(PygamePaint(world), grid, AREAS, BOXES, SITES)
     for letter, site in SITES.items():
         rect = pygame.Rect(*(v * TILE for v in site))
-        pygame.draw.rect(world, (190, 60, 50), rect, 3)
-        label = big.render(letter, True, (190, 60, 50))
+        label = big.render(letter, True, (214, 66, 48))
         world.blit(label, label.get_rect(center=rect.center))
 
     radar = pygame.transform.smoothscale(world, (COLS * 3, ROWS * 3))
@@ -204,7 +232,8 @@ def main():
     running = True
     choosing = True
     game_round = Round(SITES)
-    side_buttons = {"T": pygame.Rect(WIDTH // 2 - 320, 280, 300, 160), "CT": pygame.Rect(WIDTH // 2 + 20, 280, 300, 160)}
+    side_buttons = {"T": pygame.Rect(WIDTH // 2 - 320, HEIGHT // 2 - 80, 300, 160),
+                    "CT": pygame.Rect(WIDTH // 2 + 20, HEIGHT // 2 - 80, 300, 160)}
     notice, notice_for, beep = "", 0.0, 0.0
 
     def new_round():
@@ -229,20 +258,31 @@ def main():
             bot.spawn(places[bot.team].pop(), weapon, armor)
         squad = Squad(grid, SITES, bots, SPAWN)
         game_round = Round(SITES)
+        game_round.carrier = random.choice([u for u in [player, *bots] if u.team == "T"])
+        feed.clear()
         menu.open = True
 
     def choose_side(team):
         nonlocal choosing, round_number
         player.team = team
+        player.name = "Вы"
+        feed_labels.clear()
         player.hp = 100
         inv.money = 800
         inv.reset(team)
         enemy_team = "CT" if team == "T" else "T"
-        bots[:] = [Bot(team, f"Союзник {i}") for i in range(1, 7)]
-        bots.extend(Bot(enemy_team, f"Враг {i}") for i in range(1, 8))
+        bots[:] = [Bot(team, look.nick) for look in LOOKS[team][1:]]
+        bots.extend(Bot(enemy_team, look.nick) for look in LOOKS[enemy_team])
+        for bot in bots:
+            bot.look = next(look for look in LOOKS[bot.team] if look.nick == bot.name)
+        tags.clear()
         score["T"] = score["CT"] = round_number = 0
         choosing = False
         new_round()
+
+    lobby = MainMenu((WIDTH, HEIGHT), world)
+    in_lobby = True
+    choosing = False
 
     while running:
         dt = min(clock.tick(60) / 1000, 0.05)
@@ -252,6 +292,11 @@ def main():
             slot_before = inv.slot
             if event.type == pygame.QUIT:
                 running = False
+            elif in_lobby:
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    running = not lobby.back()
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    running = lobby.click(event.pos) != "quit"
             elif choosing:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_1:
@@ -259,7 +304,8 @@ def main():
                     elif event.key == pygame.K_2:
                         choose_side("CT")
                     elif event.key == pygame.K_ESCAPE:
-                        running = False
+                        choosing, in_lobby = False, True
+                        lobby.open()
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     for team, rect in side_buttons.items():
                         if rect.collidepoint(event.pos):
@@ -269,7 +315,8 @@ def main():
                     if menu.open:
                         menu.open = False
                     else:
-                        running = False
+                        in_lobby = True
+                        lobby.open()
                 elif event.key == pygame.K_b:
                     menu.open = not menu.open and player.alive and (game_round.freeze > 0 or
                                 game_round.timer > 95 and not game_round.bomb)
@@ -307,10 +354,18 @@ def main():
             if inv.slot != slot_before:
                 last_slot = slot_before
 
+        if in_lobby:
+            if lobby.update(dt) == "start":
+                in_lobby, choosing = False, True
+            else:
+                lobby.draw(screen)
+                pygame.display.flip()
+                continue
+
         if choosing:
             screen.fill((24, 26, 32))
             title = big.render("ВЫБЕРИТЕ СТОРОНУ", True, (240, 240, 240))
-            screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 140))
+            screen.blit(title, (WIDTH // 2 - title.get_width() // 2, HEIGHT // 2 - 220))
             for key, (team, rect) in enumerate(side_buttons.items(), 1):
                 hovered = rect.collidepoint(pygame.mouse.get_pos())
                 base = (200, 140, 45) if team == "T" else (55, 115, 190)
@@ -338,13 +393,14 @@ def main():
             if not (watched and watched.alive):
                 watched = next((b for b in bots if b.team == player.team and b.alive), None)
             eye = watched or player
-        cam_x = max(0, min(eye.x - WIDTH / 2, COLS * TILE - WIDTH))
-        cam_y = max(0, min(eye.y - HEIGHT / 2, ROWS * TILE - HEIGHT))
+        cam_x = max(0, min(eye.x - VW / 2, COLS * TILE - VW))
+        cam_y = max(0, min(eye.y - VH / 2, ROWS * TILE - VH))
         px, py = player.x - cam_x, player.y - cam_y
         mx, my = pygame.mouse.get_pos()
         if player.alive:
-            player.angle = math.atan2(my - py, mx - px)
+            player.angle = math.atan2(my / ZOOM - py, mx / ZOOM - px)
 
+        was_alive = [u for u in [player, *bots] if u.alive]
         weapon = inv.active
         gunner.update(dt, weapon)
         enemies = [b for b in bots if b.team != player.team]
@@ -355,6 +411,9 @@ def main():
             shots = gunner.fire(grid, player.x, player.y, player.angle, weapon,
                                 enemies, bool(dx or dy))
             fx.add_shots(shots, player.angle, weapon)
+            for shot in shots:
+                if shot.target:
+                    shot.target.last_source, shot.target.last_weapon = player, weapon
             for t in alive_before[:]:
                 if not t.alive:
                     alive_before.remove(t)
@@ -390,6 +449,9 @@ def main():
             foes = [u for u in units if u.team != bot.team]
             engaged, shots = bot.fight(grid, dt, foes, smokes)
             fx.add_shots(shots, bot.angle, bot.weapon, own=False)
+            for shot in shots:
+                if shot.target:
+                    shot.target.last_source, shot.target.last_weapon = bot, bot.weapon
             if not engaged and not game_round.result:
                 friends = [u for u in units if u.team == bot.team and u is not bot]
                 if squad.act(grid, dt, bot, game_round, friends, nades):
@@ -408,74 +470,100 @@ def main():
             art.handle([("boom", bx, by), ("flash", bx, by)], fx)
             for who in units:
                 if who.alive and math.dist((who.x, who.y), (bx, by)) < 450:
+                    who.last_source, who.last_weapon = None, "Бомба"
                     who.hurt(500)
         if "finished" in events:
             score[game_round.winner] += 1
             reward = WIN_BONUS if game_round.winner == player.team else LOSS_BONUS
             pay(inv, reward)
             notice, notice_for = f"За раунд: +${reward}", 4.0
+        for victim in was_alive:
+            if not victim.alive:
+                feed.append([victim.last_source, victim.last_weapon or "?", victim, 6.0])
+        del feed[:-6]
+        for entry in feed:
+            entry[3] -= dt
+        feed[:] = [entry for entry in feed if entry[3] > 0]
         if "new_round" in events:
             new_round()
         notice_for -= dt
         fx.update(dt)
 
-        cam_x += random.uniform(-fx.shake, fx.shake)
-        cam_y += random.uniform(-fx.shake, fx.shake)
+        cam_x = round(cam_x + random.uniform(-fx.shake, fx.shake))
+        cam_y = round(cam_y + random.uniform(-fx.shake, fx.shake))
         px, py = player.x - cam_x, player.y - cam_y
 
-        screen.fill((22, 22, 26))
-        screen.blit(world, (-cam_x, -cam_y))
+        scene.fill((22, 22, 26))
+        scene.blit(world, (-cam_x, -cam_y))
         smokes = nades.smokes()
-        vision.draw(screen, grid, eye.x, eye.y, eye.angle, cam_x, cam_y, smokes)
-        art.draw_ground(screen, nades, cam_x, cam_y)
+        darkness = max(0.0, min(1.0, (5.0 - game_round.freeze) / 5.0))
+        vision.draw(scene, open_view, eye.x, eye.y, eye.angle, cam_x, cam_y, smokes, darkness)
+        art.draw_ground(scene, nades, cam_x, cam_y)
         visible = []
         for bot in bots:
             ally = bot.team == player.team
-            if not bot.alive or not (ally or can_see(grid, eye.x, eye.y, eye.angle, bot.x, bot.y, bot.RADIUS, smokes)):
+            if not bot.alive or not (ally or abs(bot.x - eye.x) < VW and abs(bot.y - eye.y) < VH and
+                                     can_see(grid, eye.x, eye.y, eye.angle, bot.x, bot.y, bot.RADIUS, smokes)):
                 continue
             visible.append(bot)
             pos = (bot.x - cam_x, bot.y - cam_y)
-            body = (230, 170, 60) if bot.team == "T" else (80, 150, 230)
-            pygame.draw.circle(screen, (255, 255, 255) if bot.flash else body, pos, 11)
-            pygame.draw.circle(screen, (80, 230, 110) if ally else (230, 50, 50), pos, 14, 2)
-            draw_in_hand(screen, bot.weapon, pos[0], pos[1], bot.angle, BY_NAME[bot.weapon].cat)
-            pygame.draw.rect(screen, (40, 40, 40), (pos[0] - 15, pos[1] - 22, 30, 4))
-            pygame.draw.rect(screen, (90, 220, 90), (pos[0] - 15, pos[1] - 22, 30 * bot.hp / 100, 4))
+            draw_soldier(scene, bot.look, bot.weapon, pos[0], pos[1], bot.angle, bot.flash > 0)
+            mark = (90, 235, 120) if ally else (255, 80, 70)
+            if bot.name not in tags:
+                tags[bot.name] = tag_font.render(bot.name, True, mark)
+            tag = tags[bot.name]
+            scene.blit(tag, (pos[0] - tag.get_width() // 2, pos[1] - 41))
+            pygame.draw.rect(scene, (40, 40, 40), (pos[0] - 15, pos[1] - 24, 30, 4))
+            pygame.draw.rect(scene, mark, (pos[0] - 15, pos[1] - 24, 30 * bot.hp / 100, 4))
+        if game_round.dropped and (player.team == "T" or
+                                   can_see(grid, eye.x, eye.y, eye.angle, *game_round.dropped, 8, smokes)):
+            bx, by = game_round.dropped[0] - cam_x, game_round.dropped[1] - cam_y
+            pygame.draw.rect(scene, (190, 160, 90), (bx - 8, by - 6, 16, 12))
+            pygame.draw.rect(scene, (255, 220, 60), (bx - 11, by - 9, 22, 18), 1)
+        carrier = game_round.carrier
+        if carrier and carrier.alive and player.team == "T" and carrier is not player:
+            pygame.draw.rect(scene, (255, 200, 40), (carrier.x - cam_x + 18, carrier.y - cam_y - 26, 8, 7))
         if game_round.bomb and not game_round.result:
             bx, by = game_round.bomb[0] - cam_x, game_round.bomb[1] - cam_y
-            pygame.draw.rect(screen, (30, 30, 30), (bx - 11, by - 8, 22, 16))
-            pygame.draw.rect(screen, (190, 160, 90), (bx - 8, by - 5, 10, 10))
+            pygame.draw.rect(scene, (30, 30, 30), (bx - 11, by - 8, 22, 16))
+            pygame.draw.rect(scene, (190, 160, 90), (bx - 8, by - 5, 10, 10))
             beep = (beep + dt * (1 + (40 - game_round.timer) / 8)) % 1
-            pygame.draw.circle(screen, (255, 40, 40) if beep < .3 else (90, 20, 20), (bx + 6, by), 4)
+            pygame.draw.circle(scene, (255, 40, 40) if beep < .3 else (90, 20, 20), (bx + 6, by), 4)
 
         color = (230, 170, 60) if player.team == "T" else (80, 150, 230)
-        pygame.draw.circle(screen, color if player.alive else (70, 70, 70), (px, py), player.RADIUS)
-        pygame.draw.circle(screen, (255, 255, 255), (px, py), player.RADIUS + 3, 2)
-        item = BY_NAME.get(inv.active)
-        draw_in_hand(screen, inv.active, px, py, player.angle, item.cat if item else "")
+        if player.alive:
+            pygame.draw.circle(scene, (255, 255, 255), (px, py), 20, 1)
+            draw_soldier(scene, LOOKS[player.team][0], inv.active, px, py, player.angle, player.pain > .2)
+        else:
+            pygame.draw.circle(scene, (70, 70, 70), (px, py), player.RADIUS)
         if inv.slot == 4:
             hand = art.models[inv.active]
-            screen.blit(hand, hand.get_rect(center=(px + math.cos(player.angle) * 18,
-                                                    py + math.sin(player.angle) * 18)))
-            screen.blit(pygame.transform.scale(hand, (48, 64)), (WIDTH - 60, HEIGHT - 155))
-        if inv.slot != 4:
-            if inv.active not in icons:
-                icons[inv.active] = sprite(inv.active, 1.4)
-            if icons[inv.active]:
-                screen.blit(icons[inv.active], (WIDTH - 206, HEIGHT - 160))
-        art.draw_air(screen, nades, cam_x, cam_y, dt)
-        fx.draw(screen, cam_x, cam_y)
+            if player.alive:
+                held = pygame.transform.rotozoom(hand, 0, .6)
+                scene.blit(held, held.get_rect(center=(px + math.cos(player.angle) * 17,
+                                                        py + math.sin(player.angle) * 17)))
+        art.draw_air(scene, nades, cam_x, cam_y, dt)
+        fx.draw(scene, cam_x, cam_y)
         if aiming:
             speed = FAR if aiming == 1 else SHORT
             path = preview(grid, inv.active, player.x, player.y, player.angle, speed)
             for gx, gy in path:
-                pygame.draw.circle(screen, (255, 255, 255), (gx - cam_x, gy - cam_y), 2)
-            pygame.draw.circle(screen, (255, 255, 255), (path[-1][0] - cam_x, path[-1][1] - cam_y), 8, 1)
+                pygame.draw.circle(scene, (255, 255, 255), (gx - cam_x, gy - cam_y), 2)
+            pygame.draw.circle(scene, (255, 255, 255), (path[-1][0] - cam_x, path[-1][1] - cam_y), 8, 1)
         if player.pain and player.alive:
-            pygame.draw.rect(screen, (200, 30, 30), (0, 0, WIDTH, HEIGHT), 8)
+            pygame.draw.rect(scene, (200, 30, 30), (0, 0, VW, VH), 5)
         if player.blind and player.alive:
             white.set_alpha(min(255, int(player.blind * 200)))
-            screen.blit(white, (0, 0))
+            scene.blit(white, (0, 0))
+
+        pygame.transform.scale(scene, (WIDTH, HEIGHT), screen)
+        if inv.slot == 4:
+            screen.blit(pygame.transform.scale(art.models[inv.active], (48, 64)), (WIDTH - 60, HEIGHT - 155))
+        else:
+            if inv.active not in icons:
+                icons[inv.active] = sprite(inv.active, 1.4)
+            if icons[inv.active]:
+                screen.blit(icons[inv.active], (WIDTH - 206, HEIGHT - 160))
 
         gap = 5 + gunner.recoil * 120
         for ox_, oy_ in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -501,7 +589,7 @@ def main():
             pygame.draw.circle(screen, dot, (ox + bot.x * scale, oy + bot.y * scale), 3)
         pygame.draw.circle(screen, (255, 255, 255), (ox + player.x * scale, oy + player.y * scale), 4)
 
-        info = f"{player.team} | {area_name(player.x, player.y)} | B - закупка, E - бомба, R - перезарядка, M - карта, T - сторона"
+        info = f"{player.team} | {area_name(player.x, player.y)} | B - закупка, E - бомба, R - перезарядка, M - карта, T - сторона, Esc - меню"
         text = font.render(info, True, (255, 255, 255), (0, 0, 0))
         screen.blit(text, (10, HEIGHT - 30))
         parts = []
@@ -509,7 +597,7 @@ def main():
             names = inv.slot_items(slot)
             shown = [f"[{n}]" if slot == inv.slot and i == inv.index else n for i, n in enumerate(names)]
             parts.append(f"{slot}: {', '.join(shown) or '-'}")
-        hud = f"HP {player.hp} | ${inv.money} | " + "  ".join(parts)
+        hud = f"FPS {clock.get_fps():.0f} | HP {player.hp} | ${inv.money} | " + "  ".join(parts)
         screen.blit(font.render(hud, True, (235, 185, 70), (0, 0, 0)), (10, HEIGHT - 55))
         if game_round.bomb:
             pygame.draw.circle(screen, (255, 40, 40),
@@ -540,6 +628,26 @@ def main():
             centered(notice, 44, (120, 230, 120))
         if game_round.result:
             centered(game_round.result, HEIGHT // 2 - 80, (235, 185, 70))
+        for row, (killer, used, victim, _) in enumerate(feed):
+            parts = [(killer.name if killer else "", killer), (f"  [{used}]  ", None), (victim.name, victim)]
+            labels = []
+            for value, who in parts:
+                key = (value, who.team if who else "")
+                if key not in feed_labels:
+                    tone = (235, 235, 235) if not who else (240, 185, 70) if who.team == "T" else (110, 175, 255)
+                    feed_labels[key] = tag_font.render(value, True, tone)
+                labels.append(feed_labels[key])
+            width = sum(label.get_width() for label in labels) + 16
+            x, y = WIDTH - width - 12, 12 + row * 24
+            screen.fill((20, 20, 24), (x, y, width, 21))
+            if killer is player or victim is player:
+                pygame.draw.rect(screen, (220, 60, 50), (x, y, width, 21), 2)
+            x += 8
+            for label in labels:
+                screen.blit(label, (x, y + 3))
+                x += label.get_width()
+        if game_round.carrier is player:
+            centered("Бомба у вас: донесите на точку A или B и удерживайте E", HEIGHT - 160, (255, 200, 40))
         if menu.open:
             menu.draw(screen, inv)
             if game_round.freeze:

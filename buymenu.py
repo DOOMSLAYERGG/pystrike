@@ -14,7 +14,8 @@ class BuyMenu:
         self.message = ""
         self.hover = None
         self.tabs, self.rows = [], []
-        self.font = pygame.font.SysFont("arial", 19)
+        self.pictures = {}
+        self.font = pygame.font.SysFont("arial", 15)
 
     def handle(self, event, inv):
         if event.type == pygame.KEYDOWN:
@@ -46,26 +47,27 @@ class BuyMenu:
         screen.blit(self.font.render(value, True, color), pos)
 
     def draw(self, screen, inv):
-        panel = pygame.Rect(40, 40, screen.get_width() - 80, screen.get_height() - 110)
+        panel = pygame.Rect(screen.get_width() // 2 - 320, screen.get_height() // 2 - 210, 640, 420)
+        left, top = panel.x + 14, panel.y
         pygame.draw.rect(screen, (24, 26, 32), panel)
         pygame.draw.rect(screen, GOLD, panel, 2)
-        self.text(screen, f"МЕНЮ ЗАКУПКИ   ${inv.money}", (60, 55), GOLD)
+        self.text(screen, f"МЕНЮ ЗАКУПКИ   ${inv.money}", (left, top + 10), GOLD)
 
         self.tabs = []
         for i, name in enumerate(CATEGORIES):
-            rect = pygame.Rect(60 + i * 148, 90, 142, 32)
+            rect = pygame.Rect(left + i * 102, top + 38, 98, 26)
             pygame.draw.rect(screen, (90, 70, 30) if i == self.cat else (50, 52, 60), rect)
-            self.text(screen, name, (rect.x + 10, rect.y + 5))
+            self.text(screen, name, (rect.x + 6, rect.y + 4))
             self.tabs.append(rect)
 
         self.rows = []
         for n, item in enumerate(inv.items(CATEGORIES[self.cat])):
-            rect = pygame.Rect(60, 140 + n * 34, 400, 30)
+            rect = pygame.Rect(left, top + 76 + n * 26, 290, 23)
             pygame.draw.rect(screen, (55, 60, 72) if item == self.hover else (36, 38, 46), rect)
             color = GRAY if inv.refusal(item) else WHITE
             key = f"{n + 1}. " if n < 9 else "    "
-            self.text(screen, key + item.name, (70, rect.y + 4), color)
-            self.text(screen, f"${inv.cost(item)}", (390, rect.y + 4), color)
+            self.text(screen, key + item.name, (rect.x + 8, rect.y + 3), color)
+            self.text(screen, f"${inv.cost(item)}", (rect.right - 52, rect.y + 3), color)
             self.rows.append((rect, item))
 
         item = self.hover
@@ -78,12 +80,14 @@ class BuyMenu:
                           f"Перезарядка: {item.reload} с", f"Награда за убийство: ${item.reward}"]
             else:
                 lines.append(item.info)
-            picture = sprite(item.name, 2.0)
+            if item.name not in self.pictures:
+                self.pictures[item.name] = sprite(item.name, 1.5)
+            picture = self.pictures[item.name]
             if picture:
-                screen.blit(picture, (500, 400))
+                screen.blit(picture, (left + 340, top + 270))
             for n, line in enumerate(lines):
-                self.text(screen, line, (500, 145 + n * 30), GOLD if n == 0 else WHITE)
+                self.text(screen, line, (left + 312, top + 80 + n * 22), GOLD if n == 0 else WHITE)
 
-        self.text(screen, self.message, (60, panel.bottom - 60), GREEN)
-        self.text(screen, "Мышь или 1-9 - купить, стрелки - разделы, F1 - деньги (тренировка), B - закрыть",
-                  (60, panel.bottom - 32), GRAY)
+        self.text(screen, self.message, (left, panel.bottom - 48), GREEN)
+        self.text(screen, "Мышь или 1-9 - купить, стрелки - разделы, F1 - деньги, B - закрыть",
+                  (left, panel.bottom - 24), GRAY)

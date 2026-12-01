@@ -79,6 +79,8 @@ class GrenadeArt:
             s = pygame.transform.rotozoom(self.models[g.kind], g.spin, .75 + g.z * .006)
             screen.blit(s, s.get_rect(center=(x, y - g.z * .5)))
 
+        if not self.booms and not any(a.kind == SMOKE for a in world.areas):
+            return
         self.layer.fill((0, 0, 0, 0))
         for a in world.areas:
             if a.kind == SMOKE:

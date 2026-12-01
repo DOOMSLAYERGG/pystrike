@@ -9,7 +9,7 @@ from shop import BY_NAME
 from vision import can_see, cast
 
 TILE = 32
-SPEED, PEEK_SPEED = 185, 150
+SPEED, PEEK_SPEED = 122, 95
 BODY = 11
 BOT_VIEW = 380
 AROUND = ((1, 0), (-1, 0), (0, 1), (0, -1))
@@ -97,7 +97,8 @@ class Bot:
         self.hp, self.armor, self.weapon = 100, armor, weapon
         self.angle = math.pi if self.team == "T" else 0.0
         self.flash = self.blind = self.seen_for = 0.0
-        self.last_source = None
+        self.last_source = self.last_weapon = None
+        self.target, self.look_wait = None, random.uniform(0, .1)
         self.enemy_at, self.enemy_age = None, 99.0
         self.strafe, self.strafe_for = 1, 0.0
         self.peeking, self.peek_for = False, random.uniform(1, 3)
@@ -168,7 +169,11 @@ class Bot:
         if self.blind:
             self.shift(grid, math.cos(self.angle + math.pi) * 90 * dt, math.sin(self.angle + math.pi) * 90 * dt)
             return True, []
-        enemy = self.find_enemy(grid, enemies, smokes)
+        self.look_wait -= dt
+        if self.look_wait <= 0 or (self.target and not self.target.alive):
+            self.target = self.find_enemy(grid, enemies, smokes)
+            self.look_wait = .1
+        enemy = self.target
         if not enemy:
             self.seen_for = 0.0
             return False, []
@@ -208,13 +213,13 @@ class Bot:
     def try_throw(self, grid, target, friends, nade_world):
         """Бросает подходящую гранату в точку target. True, если бросил."""
         d = math.dist((self.x, self.y), target)
-        if not self.nades or not 170 < d < 560 or not sees_point(grid, (self.x, self.y), target):
+        if not self.nades or not 150 < d < 380 or not sees_point(grid, (self.x, self.y), target):
             return False
         kind = self.nades[-1]
         if kind in (HE, *FIRE_KINDS) and any(f.alive and math.dist((f.x, f.y), target) < 180 for f in friends):
             return False
         angle = math.atan2(target[1] - self.y, target[0] - self.x)
-        speed = min((s for s in (220, 300, 380, 460, 540, 620)),
+        speed = min((210, 300, 400),
                     key=lambda s: math.dist(preview(grid, kind, self.x, self.y, angle, s)[-1], target))
         self.nades.pop()
         self.angle = angle
@@ -240,9 +245,10 @@ class Squad:
         ct = [b for b in bots if b.team == "CT"]
         for i, bot in enumerate(ct):
             self.hold(grid, bot, ("A", "B", "A", "B", "mid", "A", "B")[i % 7])
-        lanes = {"A": [(40, 7), (38, 14), (28, 14), (46, 14)], "B": [(40, 35), (35, 27), (25, 28), (46, 29)]}
+        lanes = {"A": [(40, 7), (38, 14), (32, 14), (46, 14), (30, 2), (42, 13), (50, 13)],
+                 "B": [(40, 35), (35, 27), (25, 28), (46, 29), (33, 41), (41, 28), (21, 27)]}
         for i, bot in enumerate(b for b in bots if b.team == "T"):
-            via = lanes[self.attack][i % 4]
+            via = lanes[self.attack][i % len(lanes[self.attack])]
             if grid[via[1]][via[0]]:
                 via = random.choice(self.spots[self.attack])
             self.plan[bot] = {"via": via, "spot": random.choice(self.covers[self.attack]),
@@ -303,17 +309,20 @@ class Squad:
                     plan["via"] = None
                     bot.try_throw(grid, center(random.choice(self.spots[self.attack])), friends, nade_world)
                 return False
-            carrier = min((f for f in friends if f.alive and f in self.plan),
-                          key=lambda f: len(field_to(grid, self.plan[f]["spot"])) and
-                          field_to(grid, self.plan[f]["spot"]).get(cell_of(f.x, f.y), 999), default=bot)
-            if carrier is bot or game_round.timer < 40:
-                if game_round.site_at(bot.x, bot.y):
-                    return True
+            if game_round.dropped:
+                alive = [f for f in [bot, *friends] if f.alive and f in self.plan]
+                if min(alive, key=lambda f: math.dist((f.x, f.y), game_round.dropped)) is bot:
+                    bot.go(grid, cell_of(*game_round.dropped), dt)
+                    return False
+            carrying = game_round.carrier is bot
+            if carrying and game_round.site_at(bot.x, bot.y):
+                return True
             arrived = bot.go(grid, plan["spot"], dt)
             if arrived:
-                if game_round.site_at(bot.x, bot.y):
-                    return True
-                plan["spot"] = random.choice(self.spots[self.attack])
+                if carrying:
+                    plan["spot"] = random.choice(self.spots[self.attack])
+                else:
+                    bot.turn(*watch_point(grid, plan["spot"], self.homes["CT"]), dt)
             return False
 
         bot.peek_for -= dt
