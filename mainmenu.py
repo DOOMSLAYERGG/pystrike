@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from fonts import get_font
+from fonts import fit_text, get_font
 
 from matchmaking import Matchmaking
 from hud import Crosshair, Hud, HudState
@@ -22,6 +22,9 @@ PANEL, PANEL_HEAD, EDGE = (24, 32, 46, 226), (40, 54, 74), (8, 10, 16)
 BUTTON_GREEN = (84, 150, 44)
 TABS = [("video", "ВИДЕО"), ("hud", "ХУД"), ("cross", "ПРИЦЕЛ")]
 FOCUS = (560, 272)   # центр точки A на первой карте: здесь снят предпросмотр
+BANNER_FOCI = ((.32, .20), (.50, .20), (.68, .38), (.68, .68), (.50, .80), (.32, .58))
+BANNER_HOLD_SECONDS = 6.0
+BANNER_FADE_SECONDS = 1.6
 NAV = [("home", None), ("profile", "ПРОФИЛЬ"), ("play", "ИГРАТЬ"), ("options", "ОПЦИИ"), ("quit", None)]
 NAV_WIDTHS = {"home": 90, "profile": 150, "play": 230, "options": 230, "quit": 90}
 
@@ -111,7 +114,10 @@ class MainMenu:
         self.washes = {}
         self.backdrop = self.make_backdrop(size)
         self.nav_bar = self.make_nav(size)
-        self.banner_art = self.make_banner(int(490 * k), int(124 * k))
+        banner_size = (int(490 * k), int(124 * k))
+        self.banner_frames = [self.make_banner(*banner_size, focus=focus) for focus in BANNER_FOCI]
+        self.banner_frame_index = 0
+        self.banner_frame_time = 0.0
         self.soon_art = self.card_art(1, (int(238 * k), int(124 * k)), world)
         self.avatar = self.make_avatar(int(96 * k))
         self.profile_message = profile.load_error
@@ -210,13 +216,13 @@ class MainMenu:
         pygame.draw.line(bar, EDGE, (0, height - 1), (size[0], height - 1), 2)
         return bar
 
-    def make_banner(self, width, height, shade=True):
+    def make_banner(self, width, height, shade=True, focus=(.5, .5)):
         """Широкая картинка баннера: кусок нашей карты, затемнённый слева под текст."""
         crop_w = min(self.world.get_width(), int(self.world.get_height() * width / height))
         crop_w = min(crop_w, int(self.world.get_width() * .6))
         crop = pygame.Rect(0, 0, crop_w, int(crop_w * height / width))
         crop.height = min(crop.height, self.world.get_height())
-        crop.center = self.world.get_rect().center
+        crop.center = (int(self.world.get_width() * focus[0]), int(self.world.get_height() * focus[1]))
         art = pygame.transform.smoothscale(self.world.subsurface(crop.clamp(self.world.get_rect())), (width, height))
         if shade:
             veil = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -265,7 +271,8 @@ class MainMenu:
     def make_article(self, entry, width):
         """Статья новостей одной картинкой: потом её только прокручивают."""
         k = self.k
-        gap = int(10 * k)
+        gap = int(14 * k)
+        line_gap = max(2, int(4 * k))
         rows = []
         if entry["date"]:
             rows.append((self.note, GRAY, f'{entry["date"]}  ·  {entry["tag"]}', 0, 0))
@@ -277,22 +284,26 @@ class MainMenu:
                 rows += [(self.body, (205, 212, 222), line, 0, gap if i == 0 else 0)
                          for i, line in enumerate(self.wrap(self.body, value, width))]
             elif kind == "h":
-                rows.append((self.head, GOLD, value, 0, int(20 * k)))
+                rows.append((self.head, GOLD, value, 0, int(24 * k)))
             else:
                 indent = int(22 * k)
                 for i, line in enumerate(self.wrap(self.body, value, width - indent)):
-                    rows.append((self.body, (205, 212, 222), line, indent, int(7 * k) if i == 0 else 0, i == 0))
-        total = sum(row[0].get_linesize() + row[4] for row in rows) + int(10 * k)
+                    rows.append((self.body, (205, 212, 222), line, indent, int(10 * k) if i == 0 else 0, i == 0))
+        rendered_rows = [(row, row[0].render(row[2], True, row[1])) for row in rows]
+        total = (sum(label.get_height() + row[4] for row, label in rendered_rows)
+                 + line_gap * max(0, len(rendered_rows) - 1) + int(10 * k))
         page = pygame.Surface((width, total), pygame.SRCALPHA)
         y = 0
-        for row in rows:
+        for index, (row, label) in enumerate(rendered_rows):
             font, color, value, x, before = row[:5]
             y += before
             if len(row) > 5 and row[5]:
-                pygame.draw.rect(page, GOLD, (int(6 * k), y + font.get_linesize() // 2 - int(3 * k),
+                pygame.draw.rect(page, GOLD, (int(6 * k), y + label.get_height() // 2 - int(3 * k),
                                               int(6 * k), int(6 * k)))
-            page.blit(font.render(value, True, color), (x, y))
-            y += font.get_linesize()
+            page.blit(label, (x, y))
+            y += label.get_height()
+            if index + 1 < len(rendered_rows):
+                y += line_gap
         return page
 
     # ------------------------------------------------------------------ строительные блоки
@@ -416,13 +427,12 @@ class MainMenu:
         pic = pygame.Rect(rect.x + int(14 * k), rect.y + int(14 * k), self.avatar.get_width(), self.avatar.get_height())
         screen.blit(self.avatar, pic)
         pygame.draw.rect(screen, EDGE, pic, 2)
-        self.buttons["open_profile"] = rect
         medal = (pic.x + int(4 * k), pic.y + int(4 * k))
         pygame.draw.circle(screen, (96, 74, 24), medal, int(17 * k))
         pygame.draw.circle(screen, GOLD, medal, int(14 * k), max(2, int(3 * k)))
         self.text(screen, self.note, "1", medal[0], medal[1] - self.note.get_height() // 2, GOLD, center=True)
         x = pic.right + int(16 * k)
-        name = self.profile_data.nickname
+        name = fit_text(self.title, self.profile_data.nickname, rect.right - x - int(16 * k))
         self.text(screen, self.title, name, x, rect.y + int(12 * k))
         mark = (x + int(9 * k), rect.y + int(66 * k))
         pygame.draw.lines(screen, GOLD, False, [(mark[0] - 8 * k, mark[1] + 4 * k), (mark[0], mark[1] - 4 * k),
@@ -441,8 +451,15 @@ class MainMenu:
     def banner(self, screen, rect):
         k = self.k
         self.panel(screen, rect)
-        main = pygame.Rect(rect.x, rect.y, self.banner_art.get_width(), rect.h)
-        screen.blit(self.banner_art, main)
+        frame = self.banner_frames[self.banner_frame_index]
+        main = pygame.Rect(rect.x, rect.y, frame.get_width(), rect.h)
+        screen.blit(frame, main)
+        fade = max(0.0, min(1.0, (self.banner_frame_time - BANNER_HOLD_SECONDS) / BANNER_FADE_SECONDS))
+        if fade:
+            next_frame = self.banner_frames[(self.banner_frame_index + 1) % len(self.banner_frames)]
+            next_frame.set_alpha(int(255 * fade))
+            screen.blit(next_frame, main)
+            next_frame.set_alpha(None)
         pygame.draw.rect(screen, EDGE, main, 1)
         left = main.x + int(20 * k)
         self.text(screen, self.note, "СЕЙЧАС ДОСТУПНА", left, main.y + int(14 * k), GOLD)
@@ -818,21 +835,28 @@ class MainMenu:
         stats_x = rect.x + int(650 * k)
         self.text(screen, self.head, "СТАТИСТИКА", stats_x, head.bottom + int(28 * k), GOLD)
         stats = [
-            ("Сыграно раундов", str(self.profile_data.rounds)),
-            ("Победы", str(self.profile_data.rounds_won)),
-            ("Убийства", str(self.profile_data.kills)),
-            ("Смерти", str(self.profile_data.deaths)),
-            ("Любимое оружие", self.profile_data.favorite_weapon),
+            ("Ранг", f"{self.profile_data.rank} · {self.profile_data.rank_points} очков"),
+            ("Победы", f"{self.profile_data.rounds_won} ({self.profile_data.win_percentage:.1f}%)"),
+            ("Поражения", f"{self.profile_data.rounds_lost} ({self.profile_data.loss_percentage:.1f}%)"),
+            ("Убийства / смерти", f"{self.profile_data.kills} / {self.profile_data.deaths}"),
+            ("K/D · доля убийств", f"{self.profile_data.kd_ratio:.2f} · {self.profile_data.kill_percentage:.1f}%"),
+            ("Доля смертей", f"{self.profile_data.death_percentage:.1f}%"),
+            ("Точность", f"{self.profile_data.accuracy:.1f}%"),
+            ("Средний урон за раунд", f"{self.profile_data.average_damage:.1f}"),
+            ("Нанесено урона", str(self.profile_data.damage_dealt)),
+            ("Чаще использует", self.profile_data.most_used_weapon),
+            ("Больше всего убийств", self.profile_data.favorite_weapon),
         ]
         for index, (label, value) in enumerate(stats):
-            y = head.bottom + int((76 + index * 64) * k)
-            row = pygame.Rect(stats_x, y, int(390 * k), int(48 * k))
+            y = head.bottom + int((62 + index * 40) * k)
+            row = pygame.Rect(stats_x, y, int(390 * k), int(36 * k))
             pygame.draw.rect(screen, (20, 27, 38), row)
-            self.text(screen, self.body, label, row.x + int(14 * k),
-                      row.centery - self.body.get_height() // 2, (200, 208, 220))
-            value_x = row.right - int(14 * k) - self.body.size(value)[0]
-            self.text(screen, self.body, value, value_x,
-                      row.centery - self.body.get_height() // 2, WHITE, center=False)
+            self.text(screen, self.note, label, row.x + int(10 * k),
+                      row.centery - self.note.get_height() // 2, (200, 208, 220))
+            value_width = self.note.size(value)[0]
+            value_x = row.right - int(10 * k) - value_width
+            self.text(screen, self.note, value, value_x,
+                      row.centery - self.note.get_height() // 2, WHITE, center=False)
 
         message = self.profile_message or self.profile_data.save_error
         if message:
@@ -877,7 +901,7 @@ class MainMenu:
                     break
                 if name == "options":
                     self.state = "options"
-                elif name in ("profile", "open_profile"):
+                elif name == "profile":
                     self.state = "profile"
                 elif name == "edit_nickname":
                     self.editing_name = True
@@ -958,6 +982,11 @@ class MainMenu:
     def update(self, dt):
         """Возвращает "start", когда все игроки подключились."""
         self.time += dt
+        self.banner_frame_time += dt
+        banner_cycle = BANNER_HOLD_SECONDS + BANNER_FADE_SECONDS
+        while self.banner_frame_time >= banner_cycle:
+            self.banner_frame_time -= banner_cycle
+            self.banner_frame_index = (self.banner_frame_index + 1) % len(self.banner_frames)
         if self.dragging:
             if pygame.mouse.get_pressed()[0]:
                 self.drag_to(pygame.mouse.get_pos()[0])

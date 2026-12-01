@@ -71,5 +71,23 @@ def get_font(size, bold=False):
         install_font()
     if _path:
         font = pygame.font.Font(_path, int(size))
+        font.set_bold(bold)
         return font
     return pygame.font.SysFont("arial", int(size), bold=bold)
+
+
+def fit_text(font, value, max_width):
+    """Возвращает однострочный текст, помещающийся в заданную ширину."""
+    value = " ".join(value.split())
+    if max_width <= 0:
+        return ""
+    if font.size(value)[0] <= max_width:
+        return value
+
+    suffix = "..."
+    if font.size(suffix)[0] > max_width:
+        return ""
+    end = len(value)
+    while end and font.size(value[:end].rstrip() + suffix)[0] > max_width:
+        end -= 1
+    return value[:end].rstrip() + suffix

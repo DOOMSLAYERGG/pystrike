@@ -245,7 +245,9 @@ def draw_soldier(screen, look, weapon, x, y, angle, hit=False):
         base = _cache.get((look.nick, weapon))
         if base is None:
             base = _cache[(look.nick, weapon)] = _surface(look, weapon)
-        image = _cache[key] = pygame.transform.rotozoom(base, -step * 5, .5).convert_alpha()
+        rotated = pygame.transform.rotate(base, -step * 5)
+        size = tuple(max(1, round(dimension * .5)) for dimension in rotated.get_size())
+        image = _cache[key] = pygame.transform.scale(rotated, size).convert_alpha()
     shadow = _cache.get("shadow")
     if shadow is None:
         shadow = _cache["shadow"] = pygame.Surface((34, 34), pygame.SRCALPHA)

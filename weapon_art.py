@@ -254,7 +254,7 @@ def sprite(name, scale=1.0):
             pygame.draw.polygon(s, shape[1], shape[2])
         else:
             pygame.draw.circle(s, shape[1], shape[2], shape[3])
-    return pygame.transform.smoothscale(s, (int(W * scale), int(H * scale))) if scale != 1 else s
+    return pygame.transform.scale(s, (int(W * scale), int(H * scale))) if scale != 1 else s
 
 
 def draw_in_hand(screen, name, x, y, angle, category):

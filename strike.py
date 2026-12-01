@@ -231,6 +231,112 @@ def main():
     radar, radar_width = None, 0
     grabbed = None
 
+    def play_intro():
+        scale = max(.75, min(1.5, min(WIDTH / 1280, HEIGHT / 720)))
+        intro_font = get_font(int(84 * scale), bold=True)
+        word_font = get_font(int(58 * scale), bold=True)
+        grace_font = get_font(int(23 * scale), bold=True)
+
+        endless = word_font.render("ENDLESS", True, (0, 0, 0))
+        grace = grace_font.render("grace", True, (0, 0, 0))
+        raise_by = int(14 * scale)
+        word_y = max(endless.get_height(), grace.get_height() + raise_by) - endless.get_height()
+        grace_y = max(0, word_y - raise_by)
+        lettering = pygame.Surface(
+            (endless.get_width() + grace.get_width() + int(4 * scale),
+             max(word_y + endless.get_height(), grace_y + grace.get_height())),
+            pygame.SRCALPHA,
+        )
+        lettering.blit(endless, (0, word_y))
+        lettering.blit(grace, (endless.get_width() + int(4 * scale), grace_y))
+        badge = pygame.Surface(
+            (lettering.get_width() + int(56 * scale), lettering.get_height() + int(32 * scale)),
+            pygame.SRCALPHA,
+        )
+        pygame.draw.rect(badge, (154, 112, 200), badge.get_rect())
+        glitch_layer = pygame.Surface(lettering.get_size(), pygame.SRCALPHA)
+
+        pys = intro_font.render("PYS", True, (184, 142, 255))
+        title = intro_font.render("PY-Strike", True, (238, 238, 244))
+        center = (WIDTH // 2, HEIGHT // 2)
+        elapsed = 0.0
+        glitch_duration = .9
+        badge_show_duration, badge_fade_duration = 3.0, 1.0
+        badge_end = badge_show_duration + badge_fade_duration
+        brand_start = badge_end + .7
+        brand_fade_duration, brand_hold_duration = .55, 1.0
+        transition_start = brand_start + brand_fade_duration + brand_hold_duration
+        transition_duration = 1.1
+        title_fade_duration, title_hold_duration = 1.2, 3.0
+        title_fade_start = transition_start + transition_duration + title_hold_duration
+        duration = title_fade_start + title_fade_duration
+
+        def smooth(value):
+            value = max(0.0, min(1.0, value))
+            return value * value * (3 - 2 * value)
+
+        while elapsed < duration:
+            elapsed += min(clock.tick(60) / 1000, 0.05)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return False
+                if event.type == pygame.KEYDOWN:
+                    return True
+
+            screen.fill((0, 0, 0))
+            if elapsed < badge_end:
+                alpha = 255 if elapsed < badge_show_duration else int(
+                    255 * (1 - smooth((elapsed - badge_show_duration) / badge_fade_duration))
+                )
+                badge.set_alpha(alpha)
+                screen.blit(badge, badge.get_rect(center=center))
+                lettering_rect = lettering.get_rect(center=center)
+                if elapsed < glitch_duration:
+                    glitch_layer.fill((0, 0, 0, 0))
+                    phase = int(elapsed * 32)
+                    band_height = max(2, int(5 * scale))
+                    strength = int(16 * scale * (1 - elapsed / glitch_duration))
+                    for y in range(0, lettering.get_height(), band_height):
+                        height = min(band_height, lettering.get_height() - y)
+                        offset = int(math.sin(phase * 1.7 + y * .23) * strength)
+                        if (phase + y // band_height) % 5 == 0:
+                            offset += int(strength * .7)
+                        glitch_layer.blit(lettering, (offset, y), (0, y, lettering.get_width(), height))
+                    flicker = .35 if phase % 7 == 0 else 1.0
+                    glitch_layer.set_alpha(int(alpha * flicker))
+                    screen.blit(glitch_layer, lettering_rect)
+                else:
+                    lettering.set_alpha(alpha)
+                    screen.blit(lettering, lettering_rect)
+                    lettering.set_alpha(None)
+
+            if brand_start <= elapsed < transition_start:
+                alpha = 255 if elapsed >= brand_start + brand_fade_duration else int(
+                    255 * smooth((elapsed - brand_start) / brand_fade_duration)
+                )
+                pys.set_alpha(alpha)
+                screen.blit(pys, pys.get_rect(center=center))
+            elif transition_start <= elapsed < transition_start + transition_duration:
+                progress = smooth((elapsed - transition_start) / transition_duration)
+                pys.set_alpha(int(255 * (1 - progress)))
+                screen.blit(pys, pys.get_rect(center=center))
+                title.set_alpha(int(255 * progress))
+                title_rect = title.get_rect(center=center)
+                visible_width = int(title.get_width() * progress)
+                screen.set_clip(pygame.Rect(center[0] - visible_width // 2, title_rect.y,
+                                            visible_width, title.get_height()))
+                screen.blit(title, title_rect)
+                screen.set_clip(None)
+            elif elapsed >= transition_start + transition_duration:
+                alpha = 255 if elapsed < title_fade_start else int(
+                    255 * (1 - smooth((elapsed - title_fade_start) / (duration - title_fade_start)))
+                )
+                title.set_alpha(alpha)
+                screen.blit(title, title.get_rect(center=center))
+
+            pygame.display.flip()
+        return True
+
     def capture(on):
         """Мышь заперта в окне, пока идёт бой (иначе в оконном режиме прицел можно потерять)."""
         nonlocal grabbed
@@ -255,6 +361,7 @@ def main():
     squad = None
     score = {"T": 0, "CT": 0}
     round_number = 0
+    round_kills = round_deaths = 0
     watched = None
 
     world = pygame.Surface((COLS * TILE, ROWS * TILE)).convert()
@@ -272,8 +379,9 @@ def main():
     notice, notice_for, beep = "", 0.0, 0.0
 
     def new_round():
-        nonlocal game_round, aiming, squad, round_number, watched
+        nonlocal game_round, aiming, squad, round_number, watched, round_kills, round_deaths
         round_number += 1
+        round_kills = round_deaths = 0
         if not player.alive:
             inv.reset(player.team)
         player.spawn(player.team)
@@ -318,6 +426,8 @@ def main():
     lobby = MainMenu((WIDTH, HEIGHT), world, settings, profile)
     in_lobby = True
     choosing = False
+    if not play_intro():
+        running = False
 
     while running:
         dt = min(clock.tick(60) / 1000, 0.05)
@@ -365,6 +475,7 @@ def main():
                     else:
                         in_lobby = True
                         lobby.open()
+                        profile.save()
                 elif event.key == pygame.K_b:
                     menu.open = not menu.open and player.alive and (game_round.freeze > 0 or
                                 game_round.timer > 95 and not game_round.bomb)
@@ -462,12 +573,17 @@ def main():
         can_act = player.alive and not frozen and not menu.open and not show_big_map
         holding = pygame.mouse.get_pressed()[0] and gunner.is_auto(weapon)
         if can_act and not planting and (clicked or holding):
+            target_health = {target: target.hp for target in alive_before}
             shots = gunner.fire(grid, player.x, player.y, player.angle, weapon,
                                 enemies, bool(dx or dy))
             fx.add_shots(shots, player.angle, weapon)
             for shot in shots:
                 if shot.target:
                     shot.target.last_source, shot.target.last_weapon = player, weapon
+                profile.record_shot(weapon, bool(shot.target))
+            for target, health in target_health.items():
+                if target.last_source is player and target.hp < health:
+                    profile.record_damage(health - target.hp)
             for t in alive_before[:]:
                 if not t.alive:
                     alive_before.remove(t)
@@ -482,10 +598,16 @@ def main():
             nades.throw(inv.active, player.x, player.y, player.angle, FAR if released == 1 else SHORT, owner=player)
             inv.use_grenade()
             aiming = 0
+        if can_act:
+            profile.record_weapon_use(weapon, dt)
         player.armor = bool({"Бронежилет", "Броня + шлем"} & inv.gear)
         player.blind = max(0.0, player.blind - dt)
         player.pain = max(0.0, player.pain - dt)
+        grenade_health = {bot: bot.hp for bot in enemies if bot.alive}
         nades.update(grid, dt, player, bots)
+        for bot, health in grenade_health.items():
+            if bot.last_source is player and bot.hp < health:
+                profile.record_damage(health - bot.hp)
         art.handle(nades.events, fx)
         for bot in alive_before:
             if not bot.alive and bot.last_source is player:
@@ -528,8 +650,6 @@ def main():
                     who.hurt(500)
         if "finished" in events:
             score[game_round.winner] += 1
-            profile.record_round(game_round.winner == player.team)
-            profile.save()
             reward = WIN_BONUS if game_round.winner == player.team else LOSS_BONUS
             pay(inv, reward)
             notice, notice_for = f"За раунд: +${reward}", 4.0
@@ -538,9 +658,19 @@ def main():
                 feed.append([victim.last_source, victim.last_weapon or "?", victim, 6.0])
                 if victim is player:
                     profile.record_death()
+                    round_deaths += 1
                 if victim.last_source is player:
                     profile.record_kill(victim.last_weapon or weapon)
-        if any(not victim.alive and (victim is player or victim.last_source is player) for victim in was_alive):
+                    round_kills += 1
+        if "finished" in events:
+            profile.record_round(
+                game_round.winner == player.team,
+                (score["T"], score["CT"]),
+                round_kills,
+                round_deaths,
+            )
+            profile.save()
+        elif any(not victim.alive and (victim is player or victim.last_source is player) for victim in was_alive):
             profile.save()
         del feed[:-6]
         for entry in feed:
@@ -689,6 +819,7 @@ def main():
             menu.draw(screen, inv)
         pygame.display.flip()
 
+    profile.save()
     pygame.quit()
 
 
