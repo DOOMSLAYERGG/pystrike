@@ -1,6 +1,8 @@
 """Отрисовка меню закупки и обработка ввода."""
 import pygame
 
+from fonts import get_font
+
 from shop import CATEGORIES
 from weapon_art import sprite
 
@@ -15,7 +17,7 @@ class BuyMenu:
         self.hover = None
         self.tabs, self.rows = [], []
         self.pictures = {}
-        self.font = pygame.font.SysFont("arial", 15)
+        self.font = get_font(15)
 
     def handle(self, event, inv):
         if event.type == pygame.KEYDOWN:

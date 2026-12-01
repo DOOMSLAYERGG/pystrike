@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "c:\Users\Admin\Desktop\pygame\game.py", line 553, in <module>
+    main()
+    ~~~~^^
+  File "c:\Users\Admin\Desktop\pygame\game.py", line 441, in main
+    figures.draw(screen, bot, pos[0], pos[1], bot.angle, bot.team, bot.weapon, item.cat,
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                 flash=bot.flash, ring=(80, 230, 110) if ally else (230, 50, 50), armor=bot.armor)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\Users\Admin\Desktop\pygame\figures.py", line 88, in draw
+    self._legs(surf, swing, kit, alive)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\Users\Admin\Desktop\pygame\figures.py", line 140, in _legs
+    self._limb(surf, _p(*knee), _p(fx, fy), 2.5, kit["pants"], kit["line"])
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\Users\Admin\Desktop\pygame\figures.py", line 120, in _limb
+    pygame.draw.line(surf, line, a, b, radius * 2 + 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: 'float' object cannot be interpreted as an integer

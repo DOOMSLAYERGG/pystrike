@@ -4,10 +4,12 @@ import random
 
 import pygame
 
+from fonts import get_font
+
 
 class Effects:
     def __init__(self, size):
-        self.font = pygame.font.SysFont("arial", 13, bold=True)
+        self.font = get_font(13, bold=True)
         self.tracers, self.sparks, self.flashes, self.numbers, self.holes = [], [], [], [], []
         self.shake = 0.0
 
