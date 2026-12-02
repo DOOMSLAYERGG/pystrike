@@ -82,13 +82,15 @@ class BuyMenu:
                           f"Перезарядка: {item.reload} с", f"Награда за убийство: ${item.reward}"]
             else:
                 lines.append(item.info)
+            for n, line in enumerate(lines):
+                self.text(screen, line, (left + 312, top + 80 + n * 22), GOLD if n == 0 else WHITE)
             if item.name not in self.pictures:
                 self.pictures[item.name] = sprite(item.name, 1.5)
             picture = self.pictures[item.name]
             if picture:
-                screen.blit(picture, (left + 340, top + 270))
-            for n, line in enumerate(lines):
-                self.text(screen, line, (left + 312, top + 80 + n * 22), GOLD if n == 0 else WHITE)
+                characteristics_bottom = top + 80 + len(lines) * 22
+                picture_y = min(top + 270, max(top + 140, characteristics_bottom))
+                screen.blit(picture, picture.get_rect(midtop=(left + 440, picture_y)))
 
         self.text(screen, self.message, (left, panel.bottom - 48), GREEN)
         self.text(screen, "Мышь или 1-9 - купить, стрелки - разделы, F1 - деньги, B - закрыть",

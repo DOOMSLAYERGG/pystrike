@@ -59,16 +59,55 @@ class GrenadeArt:
                 fx.flashes.append([x, y, random.uniform(0, math.tau), .05])
 
     def draw_ground(self, screen, world, cam_x, cam_y):
+        fires = [a for a in world.areas if a.kind in FIRE_KINDS]
+        if fires:
+            self.layer.fill((0, 0, 0, 0))
+            for area in fires:
+                k = area.radius / 85
+                cx, cy = int(area.x - cam_x), int(area.y - cam_y)
+                radius = max(1, int(area.radius))
+                fade = min(1.0, area.life / 1.2)
+                pygame.draw.ellipse(
+                    self.layer, (78, 20, 6, int(62 * fade)),
+                    (cx - radius, cy - int(radius * .68), radius * 2, int(radius * 1.36)))
+                pygame.draw.ellipse(
+                    self.layer, (255, 74, 8, int(32 * fade)),
+                    (cx - int(radius * 1.12), cy - int(radius * .78),
+                     int(radius * 2.24), int(radius * 1.56)))
+
+                for i, (bx, by, size) in enumerate(area.blobs):
+                    phase = area.age * 13 + i * 2.17
+                    pulse = .78 + .22 * math.sin(phase)
+                    x = int(cx + bx * k + math.sin(phase * .7) * 2)
+                    y = int(cy + by * k)
+                    r = max(2, int(size * k * pulse))
+                    height = max(r + 2, int(r * (1.4 + .45 * math.sin(phase * 1.3))))
+                    pygame.draw.ellipse(self.layer, (185, 34, 5, int(105 * fade)),
+                                        (x - r - 2, y - r, (r + 2) * 2, r * 2))
+                    if i % 2 == 0:
+                        pygame.draw.polygon(
+                            self.layer, (255, 105, 12, int(185 * fade)),
+                            [(x - r, y), (x - r // 2, y - height // 2),
+                             (x, y - height), (x + r // 2, y - height // 2), (x + r, y)])
+                    pygame.draw.circle(self.layer, (255, 103, 10, int(205 * fade)), (x, y), r)
+                    pygame.draw.circle(self.layer, (255, 191, 44, int(220 * fade)),
+                                       (x, y), max(1, int(r * .58)))
+                    pygame.draw.circle(self.layer, (255, 239, 145, int(190 * fade)),
+                                       (x, y), max(1, int(r * .25)))
+
+                for i in range(8):
+                    rise = (area.age * 20 + i * 13) % 68
+                    drift = math.sin(area.age * 2 + i * 1.8) * (5 + rise * .12)
+                    sx = int(cx + math.cos(i * 2.4) * radius * .36 + drift)
+                    sy = int(cy - rise - math.sin(i * 2.4) * radius * .2)
+                    alpha = int(28 * (1 - rise / 68) * fade)
+                    if alpha:
+                        pygame.draw.circle(self.layer, (83, 78, 69, alpha), (sx, sy),
+                                           max(2, int(4 + rise * .05)))
+            screen.blit(self.layer, (0, 0))
+
         for a in world.areas:
-            if a.kind in FIRE_KINDS:
-                k = a.radius / 85
-                for bx, by, r in a.blobs:
-                    pos = (a.x - cam_x + bx * k, a.y - cam_y + by * k)
-                    flick = r * random.uniform(.7, 1.25)
-                    pygame.draw.circle(screen, (215, 70, 20), pos, flick)
-                    pygame.draw.circle(screen, (255, 165, 30), pos, flick * .6)
-                    pygame.draw.circle(screen, (255, 235, 120), pos, flick * .25)
-            elif a.kind == DECOY:
+            if a.kind == DECOY:
                 s = self.models[DECOY]
                 screen.blit(s, s.get_rect(center=(a.x - cam_x, a.y - cam_y)))
 

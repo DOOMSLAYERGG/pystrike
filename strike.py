@@ -220,8 +220,12 @@ def main():
         white = pygame.Surface((VW, VH))
         white.fill((255, 255, 255))
         hud_layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        side_buttons.update({"T": pygame.Rect(WIDTH // 2 - 320, HEIGHT // 2 - 80, 300, 160),
-                             "CT": pygame.Rect(WIDTH // 2 + 20, HEIGHT // 2 - 80, 300, 160)})
+        gap = int(WIDTH * .018)
+        panel_w = int((WIDTH - gap * 3) // 2)
+        panel_y = int(HEIGHT * .16)
+        panel_h = int(HEIGHT * .68)
+        side_buttons.update({"T": pygame.Rect(gap, panel_y, panel_w, panel_h),
+                             "CT": pygame.Rect(WIDTH - gap - panel_w, panel_y, panel_w, panel_h)})
 
     open_window()
     clock = pygame.time.Clock()
@@ -414,10 +418,10 @@ def main():
         inv.money = 800
         inv.reset(team)
         enemy_team = "CT" if team == "T" else "T"
-        bots[:] = [Bot(team, look.nick) for look in LOOKS[team][1:]]
-        bots.extend(Bot(enemy_team, look.nick) for look in LOOKS[enemy_team])
-        for bot in bots:
-            bot.look = next(look for look in LOOKS[bot.team] if look.nick == bot.name)
+        bot_looks = [*LOOKS[team][1:], *LOOKS[enemy_team]]
+        bots[:] = [Bot(team if i < 6 else enemy_team, f"bot{i + 1}") for i, _ in enumerate(bot_looks)]
+        for bot, look in zip(bots, bot_looks):
+            bot.look = look
         tags.clear()
         score["T"] = score["CT"] = round_number = 0
         choosing = False
@@ -526,18 +530,68 @@ def main():
             capture(False)
             pygame.mouse.set_visible(True)
             screen.fill((24, 26, 32))
-            title = big.render("ВЫБЕРИТЕ СТОРОНУ", True, (240, 240, 240))
-            screen.blit(title, (WIDTH // 2 - title.get_width() // 2, HEIGHT // 2 - 220))
+
+            vignette = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            vignette.fill((8, 12, 18, 170))
+            screen.blit(vignette, (0, 0))
+
+            title = get_font(max(24, int(48 * min(WIDTH / 1280, HEIGHT / 720))), bold=True).render(
+                "ВЫБЕРИТЕ СТОРОНУ", True, (242, 244, 248))
+            screen.blit(title, title.get_rect(center=(WIDTH // 2, int(HEIGHT * .08))))
+
             for key, (team, rect) in enumerate(side_buttons.items(), 1):
                 hovered = rect.collidepoint(pygame.mouse.get_pos())
-                base = (200, 140, 45) if team == "T" else (55, 115, 190)
-                pygame.draw.rect(screen, base, rect)
-                pygame.draw.rect(screen, (255, 255, 255), rect, 4 if hovered else 1)
-                name = big.render(team, True, (255, 255, 255))
-                screen.blit(name, (rect.x + 150 - name.get_width() // 2, rect.y + 25))
-                task = "заложить бомбу" if team == "T" else "обезвредить бомбу"
-                sub = font.render(f"{key} - {task}", True, (255, 255, 255))
-                screen.blit(sub, (rect.x + 150 - sub.get_width() // 2, rect.y + 120))
+                team_color = (210, 138, 58) if team == "T" else (80, 145, 215)
+                team_dark = (82, 48, 24) if team == "T" else (28, 58, 92)
+
+                panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+                panel.fill((18, 22, 30, 235))
+
+                if team == "T":
+                    crop = pygame.Rect(int(COLS * TILE * .62), int(ROWS * TILE * .18),
+                                       int(COLS * TILE * .38), int(ROWS * TILE * .64))
+                else:
+                    crop = pygame.Rect(0, int(ROWS * TILE * .18),
+                                       int(COLS * TILE * .38), int(ROWS * TILE * .64))
+                crop.clamp_ip(world.get_rect())
+                map_part = pygame.transform.smoothscale(world.subsurface(crop), rect.size)
+                map_part.set_alpha(75)
+                panel.blit(map_part, (0, 0))
+
+                shade = pygame.Surface(rect.size, pygame.SRCALPHA)
+                shade.fill((*team_dark, 112))
+                for y in range(rect.h):
+                    alpha = int(190 * (1 - y / rect.h))
+                    pygame.draw.line(shade, (*team_dark, alpha), (0, y), (rect.w, y))
+                panel.blit(shade, (0, 0))
+
+                pygame.draw.rect(panel, (*team_color, 220 if hovered else 155),
+                                 panel.get_rect(), max(2, int(min(rect.w, rect.h) * .009)))
+                accent_y = rect.h - int(rect.h * (.26 if hovered else .22))
+                pygame.draw.rect(panel, (*team_color, 210),
+                                 (0, accent_y, rect.w, rect.h - accent_y))
+
+                screen.blit(panel, rect)
+
+                name_font = get_font(max(38, int(rect.h * .11)), bold=True)
+                name = name_font.render(team, True, (255, 255, 255))
+                screen.blit(name, name.get_rect(center=(rect.centerx, rect.y + int(rect.h * .17))))
+
+                task = "ЗАЛОЖИТЬ БОМБУ" if team == "T" else "ОБЕЗВРЕДИТЬ БОМБУ"
+                sub_font = get_font(max(16, int(rect.h * .035)))
+                sub = sub_font.render(task, True, (255, 255, 255))
+                screen.blit(sub, sub.get_rect(center=(rect.centerx, rect.y + int(rect.h * .27))))
+
+                hint_font = get_font(max(14, int(rect.h * .028)))
+                hint = hint_font.render(f"{key}  —  выбрать", True, (235, 238, 242))
+                hint_bg = pygame.Rect(0, 0, hint.get_width() + int(rect.w * .08),
+                                      hint.get_height() + int(rect.h * .025))
+                hint_bg.center = (rect.centerx, rect.bottom - int(rect.h * .10))
+                pygame.draw.rect(screen, (*team_dark, 225), hint_bg,
+                                 border_radius=max(4, int(rect.h * .008)))
+                pygame.draw.rect(screen, (*team_color, 255), hint_bg,
+                                 max(1, int(rect.h * .004)), border_radius=max(4, int(rect.h * .008)))
+                screen.blit(hint, hint.get_rect(center=hint_bg.center))
             pygame.display.flip()
             continue
 

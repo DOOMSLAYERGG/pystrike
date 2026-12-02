@@ -66,14 +66,14 @@ def install_font():
 
 
 def get_font(size, bold=False):
-    """Шрифт нужного размера: cs_regular.ttf, а при проблемах - Arial."""
+    """Шрифт нужного размера без искусственного утолщения."""
     if not _checked:
         install_font()
     if _path:
         font = pygame.font.Font(_path, int(size))
-        font.set_bold(bold)
+        font.set_bold(False)
         return font
-    return pygame.font.SysFont("arial", int(size), bold=bold)
+    return pygame.font.SysFont("arial", int(size), bold=False)
 
 
 def fit_text(font, value, max_width):

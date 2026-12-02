@@ -192,8 +192,9 @@ def main():
     VW, VH = round(WIDTH / ZOOM), round(HEIGHT / ZOOM)
     scene = pygame.Surface((VW, VH)).convert()
     clock = pygame.time.Clock()
-    font = pygame.font.SysFont("arial", 20)
-    big = pygame.font.SysFont("arial", 72, bold=True)
+    from fonts import get_font
+    font = get_font(20)
+    big = get_font(72)
 
     grid = build_grid()
     open_view = sight_grid(grid)
@@ -211,7 +212,7 @@ def main():
     aiming = 0
     tags = {}
     feed_labels = {}
-    tag_font = pygame.font.SysFont("arial", 13, bold=True)
+    tag_font = get_font(13)
     icons = {}
     bots = []
     squad = None
@@ -271,10 +272,10 @@ def main():
         inv.money = 800
         inv.reset(team)
         enemy_team = "CT" if team == "T" else "T"
-        bots[:] = [Bot(team, look.nick) for look in LOOKS[team][1:]]
-        bots.extend(Bot(enemy_team, look.nick) for look in LOOKS[enemy_team])
-        for bot in bots:
-            bot.look = next(look for look in LOOKS[bot.team] if look.nick == bot.name)
+        bot_looks = [*LOOKS[team][1:], *LOOKS[enemy_team]]
+        bots[:] = [Bot(team if i < 6 else enemy_team, f"bot{i + 1}") for i, _ in enumerate(bot_looks)]
+        for bot, look in zip(bots, bot_looks):
+            bot.look = look
         tags.clear()
         score["T"] = score["CT"] = round_number = 0
         choosing = False

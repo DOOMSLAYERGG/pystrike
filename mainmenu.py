@@ -779,9 +779,42 @@ class MainMenu:
             if hovered and not ready:
                 tip = "Эта карта ещё не готова"
         self.text(screen, self.body, "7 на 7  ·  закладка бомбы  ·  с ботами", rect.x, rect.bottom + int(32 * k), GRAY)
-        self.flat_button(screen, "start", "ИСКАТЬ МАТЧ",
-                         pygame.Rect(rect.right - int(300 * k), rect.bottom + int(18 * k), int(300 * k), int(54 * k)),
-                         BUTTON_GREEN, self.nav_font)
+        if self.search:
+            overlay = pygame.Rect(rect.x, rect.y, rect.w, rect.h)
+            pygame.draw.rect(screen, (12, 18, 28, 238), overlay)
+            pygame.draw.rect(screen, EDGE, overlay, 1)
+            dots = "." * (int(self.time * 2) % 4)
+            full = self.search.connected >= self.search.PLAYERS
+            title = "МАТЧ НАЙДЕН" if full else "ПОИСК ИГРОКОВ" + dots
+            self.text(screen, self.title, title, overlay.centerx,
+                      overlay.y + int(24 * k), GREEN if full else GOLD, center=True)
+            self.text(screen, self.note,
+                      f"{self.search.connected} / {self.search.PLAYERS}   |   {self.search.elapsed:.0f} с",
+                      overlay.centerx, overlay.y + int(72 * k), WHITE, center=True)
+            for i in range(self.search.PLAYERS):
+                column, row = i // 7, i % 7
+                player_rect = pygame.Rect(
+                    overlay.centerx - int(420 * k) + column * int(440 * k),
+                    overlay.y + int(112 * k) + row * int(30 * k),
+                    int(400 * k), int(24 * k))
+                joined = i < self.search.connected
+                pygame.draw.rect(screen, (30, 40, 54) if joined else (22, 24, 32), player_rect)
+                pygame.draw.rect(screen, GREEN if joined else (60, 64, 76), player_rect, 1)
+                y = player_rect.centery - self.note.get_height() // 2
+                if joined:
+                    self.text(screen, self.note, self.search.names[i], player_rect.x + int(8 * k),
+                              y, GOLD if i == 0 else WHITE)
+                    self.text(screen, self.note, f"{self.search.pings[i]} мс",
+                              player_rect.right - int(58 * k), y, GRAY)
+            self.flat_button(screen, "cancel_search", "ОТМЕНА",
+                             pygame.Rect(rect.right - int(300 * k), rect.bottom + int(18 * k),
+                                         int(300 * k), int(54 * k)),
+                             (92, 48, 48), self.nav_font)
+        else:
+            self.flat_button(screen, "start", "ИСКАТЬ МАТЧ",
+                             pygame.Rect(rect.right - int(300 * k), rect.bottom + int(18 * k),
+                                         int(300 * k), int(54 * k)),
+                             BUTTON_GREEN, self.nav_font)
         if tip:
             self.tooltip(screen, mouse, tip)
 
@@ -792,6 +825,9 @@ class MainMenu:
         """Шаг назад. True, если из главного экрана надо выйти из игры."""
         if self.state == "main":
             return True
+        if self.search:
+            self.search = None
+            return False
         self.state = "maps" if self.state == "search" else "main"
         self.search = None
         return False
@@ -916,7 +952,9 @@ class MainMenu:
                     self.scroll = 0.0
                     break
                 elif name == "start":
-                    self.state, self.search = "search", Matchmaking()
+                    self.search = Matchmaking()
+                elif name == "cancel_search":
+                    self.search = None
                 elif name == "back":
                     self.back()
                 elif name == "quit":
@@ -1012,7 +1050,6 @@ class MainMenu:
         if self.search:
             self.search.update(dt)
             if self.search.ready:
-                self.open()
                 return "start"
         return ""
 

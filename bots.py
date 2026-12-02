@@ -131,16 +131,28 @@ class Bot:
             moved = True
         return moved
 
-    def go(self, grid, goal, dt, speed=SPEED, face=True):
+    def go(self, grid, goal, dt, speed=SPEED, face=True, hazards=()):
         """Шаг к клетке goal. True - уже на месте."""
         field = field_to(grid, goal)
-        cell = cell_of(self.x, self.y)
-        here = field.get(cell)
+        origin = cell_of(self.x, self.y)
+        here = field.get(origin)
         if here is None:
             return True
+        cell = origin
         if here:
             cell = min(((cell[0] + dc, cell[1] + dr) for dc, dr in AROUND),
                        key=lambda n: field.get(n, 10 ** 6))
+        if hazards:
+            def risk(point):
+                return sum(max(0.0, radius - math.dist(point, (x, y))) for x, y, radius in hazards)
+
+            if risk((self.x, self.y)) or risk(center(cell)):
+                options = [(origin[0] + dc, origin[1] + dr) for dc, dr in AROUND]
+                options = [n for n in options if 0 <= n[1] < len(grid) and 0 <= n[0] < len(grid[0])
+                           and not grid[n[1]][n[0]] and field.get(n) is not None]
+                if options:
+                    cell = min(options, key=lambda n: (risk(center(n)), field[n],
+                                                       math.dist(center(n), center(goal))))
         tx, ty = center(cell)
         d = math.hypot(tx - self.x, ty - self.y)
         if d < 3:
@@ -239,12 +251,15 @@ class Squad:
                        for k, (x, y, w, h) in sites.items()}
         self.covers["mid"] = [c for c in cells(22, 18, 12, 7) if has_cover(grid, c)]
         self.attack = random.choice(list(sites))
+        self.roam_points = list(dict.fromkeys(
+            point for where in ("A", "B", "mid") for point in self.covers.get(where, ())))
         self.time = 0.0
         self.alert = {}
         self.plan = {}
         ct = [b for b in bots if b.team == "CT"]
         for i, bot in enumerate(ct):
             self.hold(grid, bot, ("A", "B", "A", "B", "mid", "A", "B")[i % 7])
+            self.plan[bot]["roamer"] = i in (4, 5)
         lanes = {"A": [(40, 7), (38, 14), (32, 14), (46, 14), (30, 2), (42, 13), (50, 13)],
                  "B": [(40, 35), (35, 27), (25, 28), (46, 29), (33, 41), (41, 28), (21, 27)]}
         for i, bot in enumerate(b for b in bots if b.team == "T"):
@@ -252,12 +267,21 @@ class Squad:
             if grid[via[1]][via[0]]:
                 via = random.choice(self.spots[self.attack])
             self.plan[bot] = {"via": via, "spot": random.choice(self.covers[self.attack]),
-                              "delay": random.uniform(0, 5)}
+                              "delay": random.uniform(0, 5), "roamer": i % 3 != 2,
+                              "roam_target": None, "roam_wait": random.uniform(0, 1.5)}
 
     def hold(self, grid, bot, where):
+        roamer = self.plan.get(bot, {}).get("roamer", False)
         cover = random.choice(self.covers[where])
         look = watch_point(grid, cover, self.homes["T" if bot.team == "CT" else "CT"])
-        self.plan[bot] = {"where": where, "cover": cover, "look": look, "peek": peek_cell(grid, cover, look)}
+        self.plan[bot] = {"where": where, "cover": cover, "look": look, "peek": peek_cell(grid, cover, look),
+                          "roamer": roamer, "roam_target": None, "roam_wait": random.uniform(1, 4)}
+
+    def patrol_target(self, bot):
+        here = (bot.x, bot.y)
+        choices = [point for point in self.roam_points
+                   if math.dist(center(point), here) > 5 * TILE]
+        return random.choice(choices or self.roam_points) if self.roam_points else cell_of(*here)
 
     def update(self, grid, dt, bots):
         self.time += dt
@@ -276,6 +300,25 @@ class Squad:
 
     def act(self, grid, dt, bot, game_round, friends, nade_world):
         """Действия вне перестрелки. True - бот держит "E"."""
+        fire_zones = [(area.x, area.y, area.radius + bot.RADIUS + 12)
+                      for area in nade_world.areas if area.kind in FIRE_KINDS and area.radius > 0]
+        if fire_zones:
+            push_x = push_y = 0.0
+            for x, y, radius in fire_zones:
+                dx, dy = bot.x - x, bot.y - y
+                distance = math.hypot(dx, dy)
+                if distance < radius:
+                    if distance < 1:
+                        dx, dy, distance = random.uniform(-1, 1), random.uniform(-1, 1), 1
+                    strength = (radius - distance) / distance
+                    push_x += dx * strength
+                    push_y += dy * strength
+            if push_x or push_y:
+                length = math.hypot(push_x, push_y)
+                bot.shift(grid, push_x / length * SPEED * dt, push_y / length * SPEED * dt)
+                bot.turn(bot.x + push_x, bot.y + push_y, dt)
+                return False
+
         bot.throw_wait -= dt
         info = self.alert.get(bot.team)
         fresh = info and self.time - info[1] < 3
@@ -289,15 +332,15 @@ class Squad:
             if bot.team == "CT":
                 if game_round.action(bot) == "defuse":
                     return True
-                bot.go(grid, cell, dt)
+                bot.go(grid, cell, dt, hazards=fire_zones)
                 return False
-            self.guard(grid, bot, dt, self.plan[bot]["spot"], game_round.bomb)
+            self.guard(grid, bot, dt, self.plan[bot]["spot"], game_round.bomb, fire_zones)
             return False
 
         if bot.enemy_age < 3:
             bot.turn(*bot.enemy_at, dt)
             if bot.enemy_age > .8:
-                bot.go(grid, cell_of(*bot.enemy_at), dt, PEEK_SPEED, face=False)
+                bot.go(grid, cell_of(*bot.enemy_at), dt, PEEK_SPEED, face=False, hazards=fire_zones)
             return False
 
         plan = self.plan[bot]
@@ -305,19 +348,30 @@ class Squad:
             if self.time < plan["delay"]:
                 return False
             if plan["via"]:
-                if bot.go(grid, plan["via"], dt) or math.dist((bot.x, bot.y), center(plan["via"])) < 40:
+                if bot.go(grid, plan["via"], dt, hazards=fire_zones) or math.dist((bot.x, bot.y), center(plan["via"])) < 40:
                     plan["via"] = None
                     bot.try_throw(grid, center(random.choice(self.spots[self.attack])), friends, nade_world)
                 return False
             if game_round.dropped:
                 alive = [f for f in [bot, *friends] if f.alive and f in self.plan]
                 if min(alive, key=lambda f: math.dist((f.x, f.y), game_round.dropped)) is bot:
-                    bot.go(grid, cell_of(*game_round.dropped), dt)
+                    bot.go(grid, cell_of(*game_round.dropped), dt, hazards=fire_zones)
                     return False
             carrying = game_round.carrier is bot
             if carrying and game_round.site_at(bot.x, bot.y):
                 return True
-            arrived = bot.go(grid, plan["spot"], dt)
+            if plan["roamer"] and not carrying:
+                if plan["roam_target"] is None:
+                    plan["roam_wait"] -= dt
+                    if plan["roam_wait"] <= 0:
+                        plan["roam_target"] = self.patrol_target(bot)
+                if plan["roam_target"] is not None:
+                    target = plan["roam_target"]
+                    if bot.go(grid, target, dt, hazards=fire_zones):
+                        plan["roam_target"] = None
+                        plan["roam_wait"] = random.uniform(1, 3)
+                    return False
+            arrived = bot.go(grid, plan["spot"], dt, hazards=fire_zones)
             if arrived:
                 if carrying:
                     plan["spot"] = random.choice(self.spots[self.attack])
@@ -325,18 +379,31 @@ class Squad:
                     bot.turn(*watch_point(grid, plan["spot"], self.homes["CT"]), dt)
             return False
 
+        if plan["roamer"]:
+            plan["roam_wait"] -= dt
+            if plan["roam_target"] is None and plan["roam_wait"] <= 0:
+                plan["roam_target"] = self.patrol_target(bot)
+            if plan["roam_target"] is not None:
+                target = plan["roam_target"]
+                if bot.go(grid, target, dt, hazards=fire_zones):
+                    plan["roam_target"] = None
+                    plan["roam_wait"] = random.uniform(2, 5)
+                    plan["cover"] = target
+                    plan["look"] = watch_point(grid, target, self.homes["T"])
+                    plan["peek"] = peek_cell(grid, target, plan["look"])
+                return False
         bot.peek_for -= dt
         if bot.peek_for <= 0:
             bot.peeking = not bot.peeking
             bot.peek_for = random.uniform(.6, 1.4) if bot.peeking else random.uniform(1.5, 4)
         goal = plan["peek"] if bot.peeking else plan["cover"]
         near = math.dist((bot.x, bot.y), center(plan["cover"])) < 4 * TILE
-        arrived = bot.go(grid, goal, dt, PEEK_SPEED if near else SPEED, face=not near)
+        arrived = bot.go(grid, goal, dt, PEEK_SPEED if near else SPEED, face=not near, hazards=fire_zones)
         if near or arrived:
             bot.turn(*plan["look"], dt)
         return False
 
-    def guard(self, grid, bot, dt, spot, bomb):
+    def guard(self, grid, bot, dt, spot, bomb, hazards=()):
         """После установки: занять укрытие и смотреть на подходы."""
-        if bot.go(grid, spot, dt):
+        if bot.go(grid, spot, dt, hazards=hazards):
             bot.turn(*watch_point(grid, spot, self.homes["CT"]), dt)
